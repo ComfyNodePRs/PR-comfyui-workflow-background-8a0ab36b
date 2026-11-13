@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The picker's drop zone shows the resolution of the screen ("Monitor
+  resolution: 2560 × 1440"), so a background at least that large can be
+  picked.
 - **Copy Background** button next to the paste icon in the picker. It puts the
   current background image on the clipboard as PNG, so it can be pasted into
   other applications. The button is greyed out while no background is set.
@@ -19,6 +22,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The paste and copy buttons in the drop zone only appear while the mouse
+  hovers over the zone (on touch screens they stay visible), keeping the
+  picker calmer.
+- The opacity slider uses a neutral grey accent instead of the theme's
+  blue/green colour. The monitor resolution line is smaller, and the Close
+  button is wider.
+- The active Cover/Fit button and the selected position mark use the same
+  blue as the Close button.
 - The dialog is wider (420 px) and the controls stretch to its full width.
 - More breathing room between the drop zone and the Opacity row, and below the
   Fit buttons.

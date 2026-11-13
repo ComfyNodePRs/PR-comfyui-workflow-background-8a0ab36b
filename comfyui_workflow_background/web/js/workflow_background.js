@@ -26,6 +26,7 @@ import {
   clampInt,
   normalizeConfig,
   positionFractions,
+  screenPixelSize,
   uniqueUploadName,
 } from "./wb_utils.js";
 
@@ -34,7 +35,7 @@ import {
 const cssLink = document.createElement("link");
 cssLink.rel = "stylesheet";
 cssLink.type = "text/css";
-cssLink.href = new URL("../css/workflow_background.css?v=6", import.meta.url).href;
+cssLink.href = new URL("../css/workflow_background.css?v=11", import.meta.url).href;
 document.head.appendChild(cssLink);
 
 const EXT_NAME = "ComfyUI.WorkflowBackground";
@@ -562,6 +563,15 @@ class BackgroundPickerDialog extends ComfyDialog {
       textContent: "Click to open or drag and drop",
     });
 
+    // Physical resolution of the screen showing this window, so the user
+    // can pick a background that is large enough. Re-showing this dialog
+    // must not stack resize listeners.
+    if (this.onWindowResize) window.removeEventListener("resize", this.onWindowResize);
+    this.screenInfo = $el("div.wb-screen-info");
+    this.paintScreenInfo();
+    this.onWindowResize = () => this.paintScreenInfo();
+    window.addEventListener("resize", this.onWindowResize);
+
     // Clipboard icons in the drop zone's top-right corner: paste an image
     // in, or copy the current background image out.
     this.pasteIcon = $el("span", { className: "icon-[lucide--clipboard-paste]" });
@@ -602,9 +612,12 @@ class BackgroundPickerDialog extends ComfyDialog {
     // Click anywhere on the zone opens the file browser.
     this.dropZone = $el(
       "div.wb-drop-zone",
-      { tabindex: "0" },
-      [this.statusLine, cornerTools]
+      {},
+      [this.statusLine, this.screenInfo, cornerTools]
     );
+    // $el copies properties, not attributes, so set tabindex explicitly
+    // to keep the zone reachable with the keyboard.
+    this.dropZone.setAttribute("tabindex", "0");
     this.dropZone.onclick = () => this.pickFile();
 
     // Opacity slider 0-100
@@ -777,6 +790,21 @@ class BackgroundPickerDialog extends ComfyDialog {
     if (this.statusLine) this.statusLine.textContent = text;
   }
 
+  /** Refresh the "Monitor resolution: W × H" line under the drop zone text. */
+  paintScreenInfo() {
+    if (!this.screenInfo) return;
+    const size = screenPixelSize(window.screen, window.devicePixelRatio);
+    if (!size) {
+      this.screenInfo.hidden = true;
+      return;
+    }
+    this.screenInfo.hidden = false;
+    const text = `Monitor resolution: ${size.width} × ${size.height}`;
+    if (this.screenInfo.textContent !== text) this.screenInfo.textContent = text;
+    this.screenInfo.title =
+      "Resolution of the screen showing this window. Pick a background at least this large for a sharp result.";
+  }
+
   async uploadAndApply(file) {
     if (this.uploading) return;
     this.dropZone?.classList.add("wb-uploading");
@@ -933,6 +961,11 @@ class BackgroundPickerDialog extends ComfyDialog {
     document.body.classList.remove("wb-dialog-dragging");
     try {
       document.removeEventListener("paste", this.pasteHandler, true);
+    } catch {}
+    try {
+      if (this.onWindowResize) {
+        window.removeEventListener("resize", this.onWindowResize);
+      }
     } catch {}
     try {
       this.dropZone?.removeEventListener("dragover", this.onDragOver);

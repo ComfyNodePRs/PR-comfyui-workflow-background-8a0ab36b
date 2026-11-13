@@ -28,6 +28,41 @@ export function clampInt(v, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
+/**
+ * Physical pixel resolution of a screen.
+ *
+ * `screen.width`/`height` are CSS pixels, so high-DPI displays (Windows
+ * scaling, Retina) report a smaller number than the panel's native
+ * resolution. Multiplying by `devicePixelRatio` restores it.
+ * Returns null when the input is not a usable screen size.
+ */
+export function screenPixelSize(screenLike, devicePixelRatio) {
+  const scale =
+    Number.isFinite(Number(devicePixelRatio)) && Number(devicePixelRatio) > 0
+      ? Number(devicePixelRatio)
+      : 1;
+  const width = snapPanelPixels(Number(screenLike?.width) * scale);
+  const height = snapPanelPixels(Number(screenLike?.height) * scale);
+  if (!(width > 0) || !(height > 0)) return null;
+  return { width, height };
+}
+
+/**
+ * Remove the 1 px error the CSS-to-physical conversion can pick up.
+ *
+ * Browsers report screen size in whole CSS pixels; with a fractional
+ * devicePixelRatio that rounding is multiplied and lands a pixel or two
+ * beside the real panel size (e.g. 3841 instead of 3840). Panel sizes are
+ * multiples of 8, so only values within 1 px of one are snapped. The rare
+ * exceptions (1366x768) keep their exact size because they are 2 px away.
+ */
+function snapPanelPixels(value) {
+  const rounded = Math.round(value);
+  if (!(rounded > 0)) return rounded;
+  const snapped = Math.round(rounded / 8) * 8;
+  return Math.abs(rounded - snapped) <= 1 ? snapped : rounded;
+}
+
 /** Fill in defaults and clamp values of a stored config object. */
 export function normalizeConfig(cfg) {
   return {

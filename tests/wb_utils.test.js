@@ -4,6 +4,7 @@ import {
   clampInt,
   normalizeConfig,
   positionFractions,
+  screenPixelSize,
   uniqueUploadName,
 } from "../comfyui_workflow_background/web/js/wb_utils.js";
 
@@ -114,5 +115,55 @@ describe("uniqueUploadName", () => {
   it("generates unique names", () => {
     const names = new Set(Array.from({ length: 100 }, () => uniqueUploadName("a.png")));
     assert.equal(names.size, 100);
+  });
+});
+
+describe("screenPixelSize", () => {
+  it("passes a 1x screen through", () => {
+    assert.deepEqual(screenPixelSize({ width: 1920, height: 1080 }, 1), {
+      width: 1920,
+      height: 1080,
+    });
+  });
+
+  it("scales CSS pixels back to the physical panel resolution", () => {
+    assert.deepEqual(screenPixelSize({ width: 2560, height: 1440 }, 1.5), {
+      width: 3840,
+      height: 2160,
+    });
+  });
+
+  it("removes the 1 px rounding error of fractional scaling", () => {
+    // 1746 x 982 CSS px at 220% reported as 3841 x 2160.
+    assert.deepEqual(screenPixelSize({ width: 1746, height: 982 }, 2.2), {
+      width: 3840,
+      height: 2160,
+    });
+  });
+
+  it("keeps real panel sizes that are not multiples of 8", () => {
+    assert.deepEqual(screenPixelSize({ width: 1366, height: 768 }, 1), {
+      width: 1366,
+      height: 768,
+    });
+    assert.deepEqual(screenPixelSize({ width: 1600, height: 900 }, 1), {
+      width: 1600,
+      height: 900,
+    });
+  });
+
+  it("treats a missing/bad devicePixelRatio as 1", () => {
+    for (const dpr of [undefined, 0, -2, "xx", NaN]) {
+      assert.deepEqual(screenPixelSize({ width: 1366, height: 768 }, dpr), {
+        width: 1366,
+        height: 768,
+      });
+    }
+  });
+
+  it("returns null for unusable screen sizes", () => {
+    assert.equal(screenPixelSize(undefined, 1), null);
+    assert.equal(screenPixelSize({ width: 0, height: 0 }, 1), null);
+    assert.equal(screenPixelSize({ width: "wide", height: 10 }, 1), null);
   });
 });

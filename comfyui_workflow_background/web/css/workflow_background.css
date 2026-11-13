@@ -1,6 +1,13 @@
 /* ComfyUI Workflow Background - picker dialog styles.
    Loaded from workflow_background.js via a <link> tag. */
 
+.wb-picker-dialog {
+  /* Shared accent, matching the Close button's blue. */
+  --wb-blue: #2563eb;
+  --wb-blue-border: #3b82f6;
+  --wb-blue-hover: #60a5fa;
+}
+
 /* The ComfyUI theme forces red text on dialog elements; take it back with
    !important so everything inside our dialog reads white. */
 .wb-picker-dialog,
@@ -114,6 +121,8 @@ body.wb-dialog-dragging * {
 
 .wb-picker-dialog .wb-row input[type="range"] {
   flex: 1;
+  /* Neutral grey slider: the default accent is blue/green depending on theme. */
+  accent-color: #8a8a8a;
 }
 
 .wb-picker-dialog .wb-value {
@@ -122,7 +131,7 @@ body.wb-dialog-dragging * {
   font-variant-numeric: tabular-nums;
 }
 
-/* Fit segmented control: equal widths, active one highlighted green. */
+/* Fit segmented control: equal widths, active one in the accent blue. */
 .wb-picker-dialog .wb-seg {
   flex: 1;
   text-align: center;
@@ -177,13 +186,13 @@ body.wb-dialog-dragging * {
 }
 
 .wb-picker-dialog .wb-seg.wb-on {
-  background: rgba(76, 175, 80, 0.3);
-  border-color: #4caf50;
+  background: rgba(37, 99, 235, 0.32);
+  border-color: var(--wb-blue-border);
 }
 
 .wb-picker-dialog .wb-seg.wb-on:hover {
-  background: rgba(76, 175, 80, 0.4);
-  border-color: #4caf50;
+  background: rgba(37, 99, 235, 0.48);
+  border-color: var(--wb-blue-hover);
 }
 
 /* Position: small 3x3 grid of bare marks (no button chrome).
@@ -221,7 +230,7 @@ body.wb-dialog-dragging * {
 }
 
 .wb-picker-dialog .wb-pos-cell:focus-visible {
-  outline: 1px solid #4caf50;
+  outline: 1px solid var(--wb-blue-border);
   outline-offset: 1px;
 }
 
@@ -242,13 +251,13 @@ body.wb-dialog-dragging * {
 }
 
 .wb-picker-dialog .wb-pos-cell.wb-on .wb-pos-mark {
-  background: #4caf50;
-  border-color: #4caf50;
+  background: var(--wb-blue-border);
+  border-color: var(--wb-blue-border);
 }
 
 .wb-picker-dialog .wb-pos-cell.wb-on:hover .wb-pos-mark {
-  background: #66bb6a;
-  border-color: #66bb6a;
+  background: var(--wb-blue-hover);
+  border-color: var(--wb-blue-hover);
 }
 
 /* Corners stay L-shaped on active+hover too (no filled square). */
@@ -371,6 +380,25 @@ body.wb-dialog-dragging * {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  /* Hidden until the zone is hovered or keyboard-focused (or a touch
+     device, which has no hover). Kept focusable so Tab can reveal it. */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.wb-picker-dialog .wb-drop-zone:hover .wb-corner-tools,
+.wb-picker-dialog .wb-drop-zone:focus-within .wb-corner-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Touch screens have no hover: keep the tools reachable. */
+@media (hover: none) {
+  .wb-picker-dialog .wb-corner-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .wb-picker-dialog .wb-paste-btn {
@@ -418,6 +446,20 @@ body.wb-dialog-dragging * {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Physical screen resolution shown under the drop zone prompt. */
+.wb-picker-dialog .wb-screen-info {
+  font-size: 11px;
+  font-weight: 300;
+  line-height: 1;
+  opacity: 0.55;
+  margin-top: -2px;
+  user-select: none;
+}
+
+.wb-picker-dialog .wb-screen-info[hidden] {
+  display: none;
 }
 
 .wb-picker-dialog .wb-tip {
@@ -472,15 +514,16 @@ body.wb-dialog-dragging * {
   border-color: #ef5350;
 }
 
-/* Primary action: Close button in blue. */
+/* Primary action: Close button in the shared accent blue. */
 .wb-picker-dialog .wb-footer-btn.wb-primary {
-  background: #2563eb;
-  border-color: #3b82f6;
+  background: var(--wb-blue);
+  border-color: var(--wb-blue-border);
+  min-width: 120px;
 }
 
 .wb-picker-dialog .wb-footer-btn.wb-primary:hover:not(:disabled) {
-  background: #3b82f6;
-  border-color: #60a5fa;
+  background: var(--wb-blue-border);
+  border-color: var(--wb-blue-hover);
 }
 
 /* While a workflow background is active, hide the core global background
