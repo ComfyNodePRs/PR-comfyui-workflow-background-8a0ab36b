@@ -34,11 +34,16 @@ import {
 const cssLink = document.createElement("link");
 cssLink.rel = "stylesheet";
 cssLink.type = "text/css";
-cssLink.href = new URL("../css/workflow_background.css?v=3", import.meta.url).href;
+cssLink.href = new URL("../css/workflow_background.css?v=6", import.meta.url).href;
 document.head.appendChild(cssLink);
 
 const EXT_NAME = "ComfyUI.WorkflowBackground";
 const EXTRA_KEY = "canvasBackgroundImage";
+const DIALOG_MARGIN = 8;
+
+// Kept outside the dialog instance so reopening the picker restores the
+// position the user dragged it to.
+const dialogOffset = { x: 0, y: 0 };
 
 const POSITION_FRIENDLY = {
   "top-left": "Top-left",
@@ -74,6 +79,45 @@ function buildViewUrl(cfg) {
   });
   if (cfg.subfolder) params.set("subfolder", cfg.subfolder);
   return `${api.apiURL("/view")}?${params.toString()}`;
+}
+
+/** Re-encode any image the browser can decode as PNG (clipboard format). */
+async function toPngBlob(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  return await new Promise((resolve, reject) => {
+    canvas.toBlob((png) => {
+      if (png) resolve(png);
+      else reject(new Error("Canvas toBlob failed"));
+    }, "image/png");
+  });
+}
+
+/** Put the background image itself on the clipboard as PNG. */
+async function copyBackgroundImage(cfg) {
+  if (!cfg?.filename) return false;
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+    toast("This browser cannot copy images to the clipboard.", "warn");
+    return false;
+  }
+  const resp = await fetch(buildViewUrl(cfg), { cache: "no-store" });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const blob = await resp.blob();
+  const png = blob.type === "image/png" ? blob : await toPngBlob(blob);
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+  return true;
+}
+
+/** Background currently in effect: stored in the workflow, or live. */
+function getActiveConfig() {
+  const stored = getStoredConfig();
+  if (stored?.filename) return stored;
+  return renderer?.config?.filename ? renderer.config : null;
 }
 
 /** Persist config into graph.extra and mark the graph dirty so Ctrl+S saves it. */
@@ -439,6 +483,67 @@ class BackgroundPickerDialog extends ComfyDialog {
     this.onSave = onSave;
     this.element.classList.add("wb-picker-dialog");
     this.uploading = false;
+    this.dragState = null;
+
+    // Slim grip in the top padding: drag it to move the dialog.
+    this.dragHandle = $el("div.wb-drag-handle", { title: "Drag to move" }, [
+      $el("span.wb-drag-grip"),
+    ]);
+    this.element.appendChild(this.dragHandle);
+    this.setupDrag();
+  }
+
+  setupDrag() {
+    const handle = this.dragHandle;
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      this.dragState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        baseX: dialogOffset.x,
+        baseY: dialogOffset.y,
+      };
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {}
+      handle.classList.add("wb-drag-active");
+      document.body.classList.add("wb-dialog-dragging");
+    });
+
+    handle.addEventListener("pointermove", (e) => {
+      const drag = this.dragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      dialogOffset.x = drag.baseX + (e.clientX - drag.startX);
+      dialogOffset.y = drag.baseY + (e.clientY - drag.startY);
+      this.applyDialogPosition();
+    });
+
+    const endDrag = (e) => {
+      const drag = this.dragState;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      this.dragState = null;
+      handle.classList.remove("wb-drag-active");
+      document.body.classList.remove("wb-dialog-dragging");
+      try {
+        handle.releasePointerCapture(e.pointerId);
+      } catch {}
+    };
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+  }
+
+  /** Move the centered dialog by the stored offset, keeping it on screen. */
+  applyDialogPosition() {
+    const rect = this.element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const maxX = Math.max(0, (window.innerWidth - rect.width) / 2 - DIALOG_MARGIN);
+    const maxY = Math.max(0, (window.innerHeight - rect.height) / 2 - DIALOG_MARGIN);
+    dialogOffset.x = Math.max(-maxX, Math.min(maxX, dialogOffset.x));
+    dialogOffset.y = Math.max(-maxY, Math.min(maxY, dialogOffset.y));
+    this.element.style.transform =
+      `translate(-50%, -50%) translate(${dialogOffset.x}px, ${dialogOffset.y}px)`;
   }
 
   show(current) {
@@ -457,9 +562,8 @@ class BackgroundPickerDialog extends ComfyDialog {
       textContent: "Click to open or drag and drop",
     });
 
-    // Paste-from-clipboard icon button (sits inside the drop zone).
-    // Uses the same Lucide clipboard-paste icon as the core "Paste Image"
-    // entry in node right-click menus.
+    // Clipboard icons in the drop zone's top-right corner: paste an image
+    // in, or copy the current background image out.
     this.pasteIcon = $el("span", { className: "icon-[lucide--clipboard-paste]" });
     this.pasteBtn = $el(
       "button.wb-paste-btn",
@@ -471,11 +575,35 @@ class BackgroundPickerDialog extends ComfyDialog {
       this.pasteFromClipboard();
     };
 
+    this.copyIcon = $el("span", { className: "icon-[lucide--copy]" });
+    this.copyBtn = $el(
+      "button.wb-paste-btn.wb-copy-btn",
+      { title: "Copy background to clipboard" },
+      [this.copyIcon]
+    );
+    this.copyBtn.onclick = async (e) => {
+      e.stopPropagation();
+      const cfg = this.activeConfig();
+      if (!cfg) return;
+      this.copyBtn.disabled = true;
+      try {
+        await copyBackgroundImage(cfg);
+        toast("Background copied to the clipboard.");
+      } catch (err) {
+        console.warn(`[${EXT_NAME}] Copy failed:`, err);
+        toast("Could not copy the background image.", "error");
+      } finally {
+        this.refreshActionBtns();
+      }
+    };
+
+    const cornerTools = $el("div.wb-corner-tools", [this.pasteBtn, this.copyBtn]);
+
     // Click anywhere on the zone opens the file browser.
     this.dropZone = $el(
       "div.wb-drop-zone",
       { tabindex: "0" },
-      [this.statusLine, this.pasteBtn]
+      [this.statusLine, cornerTools]
     );
     this.dropZone.onclick = () => this.pickFile();
 
@@ -538,16 +666,20 @@ class BackgroundPickerDialog extends ComfyDialog {
 
     // Re-sync after show: the stored config may have changed since this
     // dialog was constructed (buttons are created once, in the constructor).
-    this.refreshClearBtn();
+    this.refreshActionBtns();
 
-    // Clear button bal oldalra, Close jobb oldlára (space-between elrendezéssel).
-    // Guarded: show() runs on every open but the buttons persist, so wrapping
-    // twice would nest .wb-footer-row divs into each other.
+    // Footer layout: action buttons on the left, Close on the right
+    // (space-between). Guarded: show() runs on every open but the buttons
+    // persist, so wrapping twice would nest .wb-footer-row divs into each
+    // other.
     const footer = this.clearBtn?.parentElement;
-    if (footer && this.closeBtn && !footer.classList.contains("wb-footer-row")) {
-      footer.appendChild(
-        $el("div.wb-footer-row", [this.clearBtn, this.closeBtn])
-      );
+    const existingRow = footer?.querySelector(":scope > .wb-footer-row");
+    if (footer && this.closeBtn && this.openFolderBtn && !existingRow) {
+      this.footerRow = $el("div.wb-footer-row", [
+        $el("div.wb-footer-left", [this.clearBtn, this.openFolderBtn]),
+        this.closeBtn,
+      ]);
+      footer.appendChild(this.footerRow);
     }
 
     // Ctrl+V: capture-phase listener so we get the paste before ComfyUI's
@@ -585,6 +717,8 @@ class BackgroundPickerDialog extends ComfyDialog {
     this.dropZone?.addEventListener("dragover", this.onDragOver);
     this.dropZone?.addEventListener("dragleave", this.onDragLeave);
     this.dropZone?.addEventListener("drop", this.onDrop);
+
+    this.applyDialogPosition();
   }
 
   /** Read an image from the clipboard via the async Clipboard API. */
@@ -672,7 +806,7 @@ class BackgroundPickerDialog extends ComfyDialog {
       // Don't overwrite the "Click to open or drag and drop" text;
       // just reset to the default so the drop zone always shows it.
       this.setStatus("Click to open or drag and drop");
-      this.refreshClearBtn();
+      this.refreshActionBtns();
       this.onSave?.(cfg);
     } catch (e) {
       console.error(`[${EXT_NAME}] Upload failed:`, e);
@@ -745,25 +879,41 @@ class BackgroundPickerDialog extends ComfyDialog {
         clearBackground();
         this.current = null;
         this.setStatus("Click to open or drag and drop");
-        this.refreshClearBtn();
+        this.refreshActionBtns();
       },
     });
-    this.refreshClearBtn();
-    const btnClose = $el("button.wb-footer-btn", {
+    this.refreshActionBtns();
+
+    // Opens input/backgrounds in the file manager of the machine that
+    // runs ComfyUI (the browser cannot open a server-side folder itself).
+    this.openFolderBtn = $el("button.wb-footer-btn", {
+      type: "button",
+      textContent: "Open Folder",
+      title: "Open the folder where background images are stored",
+      onclick: () => openBackgroundsFolder(),
+    });
+
+    const btnClose = $el("button.wb-footer-btn.wb-primary", {
       type: "button",
       textContent: "Close",
       onclick: () => this.close(),
     });
     this.closeBtn = btnClose;
-    return [this.clearBtn, btnClose];
+    return [this.clearBtn, this.openFolderBtn, btnClose];
   }
 
-  /** Enable the Clear button whenever a background exists (live check). */
-  refreshClearBtn() {
+  /** Background config currently in effect, preferring the dialog state. */
+  activeConfig() {
+    if (this.current?.filename) return this.current;
+    return getActiveConfig();
+  }
+
+  /** Enable Clear / Copy whenever a background actually exists (live check). */
+  refreshActionBtns() {
     if (!this.clearBtn) return;
     // Check all live sources, not just the dialog-open snapshot:
     // the snapshot (this.current), the stored workflow extra, and the
-    // active renderer. If any of them has a background, Clear must work.
+    // active renderer. If any of them has a background, both must work.
     let hasBg = !!this.current?.filename;
     if (!hasBg) {
       try {
@@ -774,9 +924,13 @@ class BackgroundPickerDialog extends ComfyDialog {
       hasBg = !!renderer.config?.filename;
     }
     this.clearBtn.disabled = !hasBg;
+    if (this.copyBtn) this.copyBtn.disabled = !hasBg;
   }
 
   close() {
+    this.dragState = null;
+    this.dragHandle?.classList.remove("wb-drag-active");
+    document.body.classList.remove("wb-dialog-dragging");
     try {
       document.removeEventListener("paste", this.pasteHandler, true);
     } catch {}
@@ -812,6 +966,20 @@ async function deleteStoredImage(cfg) {
   } catch (e) {
     console.warn(`[${EXT_NAME}] Delete failed:`, e);
     return false;
+  }
+}
+
+/** Ask the server to show input/backgrounds in the OS file manager. */
+async function openBackgroundsFolder() {
+  try {
+    const resp = await api.fetchApi("/workflow_background/open_folder", {
+      method: "POST",
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    toast("Backgrounds folder opened.");
+  } catch (e) {
+    console.warn(`[${EXT_NAME}] Open folder failed:`, e);
+    toast("Could not open the backgrounds folder.", "error");
   }
 }
 

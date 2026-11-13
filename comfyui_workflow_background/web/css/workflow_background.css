@@ -13,20 +13,71 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-width: 280px;
-  max-width: 340px;
+  width: 100%;
+  min-width: 320px;
+  max-width: 380px;
   font-size: 12px;
 }
 
-/* The dialog outer frame: make the whole window narrower and slimmer
-   than the default comfy-modal (60px horizontal padding is a lot).
-   Also drop the default white-ish glow (box-shadow 0 0 20px #888) and
-   use a dark gray background instead of black. */
+/* Fill the dialog width so the extra space goes to the controls, not
+   to empty margins around them. */
+.wb-picker-dialog .comfy-modal-content {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* The dialog outer frame: a fixed, slightly wider window than the
+   default comfy-modal content width. Also drop the default white-ish
+   glow (box-shadow 0 0 20px #888) and use a dark gray background
+   instead of black. */
 .wb-picker-dialog.comfy-modal {
-  max-width: 380px;
-  padding: 20px 18px 10px;
+  width: 420px;
+  max-width: 94vw;
+  box-sizing: border-box;
+  padding: 20px 20px 10px;
   background-color: #2d2d2d;
   box-shadow: none;
+}
+
+/* Slim grip in the top padding. The wide invisible hit area is easy to
+   grab without adding a full title bar to the dialog. */
+.wb-picker-dialog .wb-drag-handle {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 40px);
+  max-width: 380px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.wb-picker-dialog .wb-drag-handle.wb-drag-active {
+  cursor: grabbing;
+}
+
+.wb-picker-dialog .wb-drag-grip {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  transition: background 0.1s;
+}
+
+.wb-picker-dialog .wb-drag-handle:hover .wb-drag-grip,
+.wb-picker-dialog .wb-drag-handle.wb-drag-active .wb-drag-grip {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+body.wb-dialog-dragging,
+body.wb-dialog-dragging * {
+  user-select: none !important;
 }
 
 /* All buttons in the dialog share one base look (footer + in-dialog). */
@@ -77,11 +128,13 @@
   text-align: center;
 }
 
-/* Side-by-side groups (Fit | Position) with captions below each. */
+/* Side-by-side groups (Fit | Position). Extra bottom space keeps the
+   Fit stack clear of the footer buttons. */
 .wb-picker-dialog .wb-side {
   align-items: flex-start;
   gap: 20px;
   margin-top: 6px;
+  margin-bottom: 12px;
 }
 
 .wb-picker-dialog .wb-group {
@@ -268,6 +321,7 @@
   border: 2px dashed #666;
   border-radius: 8px;
   min-height: 110px;
+  margin-bottom: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -304,16 +358,22 @@
   }
 }
 
-/* Paste icon-only button pinned to the drop zone's top-right corner,
-   inverse colors so it stands out from the dark buttons. */
+/* Clipboard icons pinned to the drop zone's top-right corner, inverse
+   colors so they stand out from the dark buttons. */
 .wb-picker-dialog .wb-drop-zone {
   position: relative;
 }
 
-.wb-picker-dialog .wb-paste-btn {
+.wb-picker-dialog .wb-corner-tools {
   position: absolute;
   top: 6px;
   right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-picker-dialog .wb-paste-btn {
   width: 32px;
   height: 32px;
   min-width: 32px;
@@ -326,15 +386,31 @@
   opacity: 1;
 }
 
-.wb-picker-dialog .wb-paste-btn:hover {
+.wb-picker-dialog .wb-paste-btn:hover:not(:disabled) {
   background: #fff;
   border-color: #fff;
 }
 
-/* The Lucide clipboard-paste icon marks the button. It renders 1.2em via
-   the core icon class; inverse (dark) on the light corner button. */
-.wb-picker-dialog .wb-paste-btn .icon-\[lucide--clipboard-paste\] {
+/* Copy is unavailable until a background exists: darken the button and
+   show its icon in grey. The core theme dims disabled buttons with
+   opacity, which makes the icon unreadable here, so opt out of that. */
+.wb-picker-dialog .wb-paste-btn:disabled {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.12);
+  cursor: default;
+}
+
+/* The Lucide icons mark the buttons. They render 1.2em via the core icon
+   class; inverse (dark) on the light corner buttons. */
+.wb-picker-dialog .wb-paste-btn .icon-\[lucide--clipboard-paste\],
+.wb-picker-dialog .wb-paste-btn .icon-\[lucide--copy\] {
   color: #222 !important;
+}
+
+.wb-picker-dialog .wb-paste-btn:disabled .icon-\[lucide--clipboard-paste\],
+.wb-picker-dialog .wb-paste-btn:disabled .icon-\[lucide--copy\] {
+  color: rgba(255, 255, 255, 0.4) !important;
 }
 
 .wb-picker-dialog .wb-status {
@@ -368,10 +444,21 @@
 
 .wb-picker-dialog .wb-footer-row {
   display: flex;
-  justify-content: space-between;  /* Clear bal oldalt, Close jobb oldalt */
+  justify-content: space-between;  /* actions left, Close right */
   align-items: center;
-  gap: 16px;
-  margin-top: 10px;
+  width: 100%;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.wb-picker-dialog .wb-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-picker-dialog .wb-footer-btn {
+  white-space: nowrap;
 }
 
 /* Destructive action: Clear Background button in red. */
@@ -383,6 +470,17 @@
 .wb-picker-dialog .wb-footer-btn.wb-danger:hover:not(:disabled) {
   background: rgba(244, 67, 54, 0.35);
   border-color: #ef5350;
+}
+
+/* Primary action: Close button in blue. */
+.wb-picker-dialog .wb-footer-btn.wb-primary {
+  background: #2563eb;
+  border-color: #3b82f6;
+}
+
+.wb-picker-dialog .wb-footer-btn.wb-primary:hover:not(:disabled) {
+  background: #3b82f6;
+  border-color: #60a5fa;
 }
 
 /* While a workflow background is active, hide the core global background
